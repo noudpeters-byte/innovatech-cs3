@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Innovatech HR Self-Service Portal</title>
+  <script src="/config.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #f4f6f9; margin: 0; color: #1f2937; }
+    header { background: #1e293b; color: #fff; padding: 1rem 2rem; display: flex; justify-content: space-between; align-items: center; }
+    main { max-width: 960px; margin: 2rem auto; padding: 0 1rem; }
+    .card { background: #fff; border-radius: 8px; padding: 1.5rem; margin-bottom: 1.5rem; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; }
+    label { font-size: 0.85rem; font-weight: 600; display: block; margin-bottom: 0.3rem; }
+    input, select { width: 100%; padding: 0.55rem; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; }
+    button { background: #2563eb; color: #fff; border: none; padding: 0.6rem 1.1rem; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    button:hover { background: #1d4ed8; }
+    button.danger { background: #dc2626; padding: 0.35rem 0.7rem; font-size: 0.85rem; }
+    button.danger:hover { background: #b91c1c; }
+    button.secondary { background: #475569; }
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+    th, td { text-align: left; padding: 0.65rem; border-bottom: 1px solid #e2e8f0; font-size: 0.92rem; }
+    .badge { padding: 0.2rem 0.55rem; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
+    .Active { background: #dcfce7; color: #166534; }
+    .Onboarding, .Offboarding { background: #fef9c3; color: #854d0e; }
+    .Offboarded, .Failed { background: #fee2e2; color: #991b1b; }
+    .alert { padding: 0.75rem 1rem; border-radius: 6px; margin-bottom: 1rem; display: none; }
+    .alert.error { background: #fee2e2; color: #991b1b; display: block; }
+    .alert.ok { background: #dcfce7; color: #166534; display: block; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><strong>Innovatech Solutions</strong> — HR Lifecycle Portal</div>
+    <div id="auth-controls">
+      <span id="user-info" style="margin-right: 1rem; font-size: 0.9rem;"></span>
+      <button id="login-btn" onclick="startLogin()">Log in with Cognito</button>
+      <button id="logout-btn" class="secondary hidden" onclick="logout()">Log out</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="alert" class="alert"></div>
+
+    <div id="logged-out-msg" class="card">
+      <h2>Welcome to the HR Self-Service Portal</h2>
+      <p>Please authenticate using your Innovatech <strong>Amazon Cognito</strong> account (HR-Staff or IT-Admin) to onboard or offboard employees.</p>
+    </div>
+
+    <div id="portal-content" class="hidden">
+      <div class="card">
+        <h3>Onboard New Employee</h3>
+        <form id="onboard-form" onsubmit="submitOnboard(event)">
+          <div class="row">
+            <div><label>Full Name</label><input id="name" required placeholder="Jane Doe" /></div>
+            <div><label>Email</label><input id="email" type="email" required placeholder="jane@innovatech.local" /></div>
+            <div><label>Department</label><input id="department" required placeholder="Engineering" /></div>
+            <div>
+              <label>Role</label>
+              <select id="role">
+                <option value="Role1">Role 1 (Developer - Docker)</option>
+                <option value="Role2">Role 2 (Finance - SQLite)</option>
+              </select>
+            </div>
+          </div>
+          <div style="margin-top: 1rem;"><button type="submit">Submit Onboarding Request</button></div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <h3 style="margin: 0;">Employee Directory & Lifecycle Status</h3>
+          <button class="secondary" onclick="loadEmployees()">Refresh</button>
+        </div>
+        <table>
+          <thead>
+            <tr><th>ID</th><th>Name</th><th>Email</th><th>Department</th><th>Role</th><th>Status</th><th>Action</th></tr>
+          </thead>
+          <tbody id="emp-table"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const cfg = window.APP_CONFIG;
+    const redirectUri = window.location.origin + "/";
+
+    function showAlert(msg, isError = false) {
+      const el = document.getElementById("alert");
+      el.textContent = msg;
+      el.className = "alert " + (isError ? "error" : "ok");
+    }
+
+    function base64Url(buf) {
+      return btoa(String.fromCharCode(...new Uint8Array(buf)))
+        .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    }
+
+    async function startLogin() {
+      const verifierBytes = crypto.getRandomValues(new Uint8Array(32));
+      const verifier = base64Url(verifierBytes);
+      sessionStorage.setItem("pkce_verifier", verifier);
+
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+      const challenge = base64Url(digest);
+
+      const url = `${cfg.cognitoDomain}/oauth2/authorize?` + new URLSearchParams({
+        response_type: "code",
+        client_id: cfg.clientId,
+        redirect_uri: redirectUri,
+        scope: "openid email profile",
+        code_challenge_method: "S256",
+        code_challenge: challenge,
+      });
+      window.location.href = url;
+    }
+
+    function logout() {
+      sessionStorage.removeItem("id_token");
+      window.location.href = `${cfg.cognitoDomain}/logout?` + new URLSearchParams({
+        client_id: cfg.clientId,
+        logout_uri: redirectUri,
+      });
+    }
+
+    function parseJwt(token) {
+      const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+      return JSON.parse(atob(payload));
+    }
+
+    async function handleCallback() {
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get("code");
+      if (!code) return;
+
+      const verifier = sessionStorage.getItem("pkce_verifier");
+      const res = await fetch(`${cfg.cognitoDomain}/oauth2/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          client_id: cfg.clientId,
+          code,
+          redirect_uri: redirectUri,
+          code_verifier: verifier,
+        }),
+      });
+      const data = await res.json();
+      if (data.id_token) {
+        sessionStorage.setItem("id_token", data.id_token);
+        window.history.replaceState({}, document.title, "/");
+      } else {
+        showAlert("Login failed: " + JSON.stringify(data), true);
+      }
+    }
+
+    async function apiFetch(path, options = {}) {
+      const token = sessionStorage.getItem("id_token");
+      const res = await fetch(path, {
+        ...options,
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`,
+          ...(options.headers || {}),
+        },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Request failed");
+      return data;
+    }
+
+    async function loadEmployees() {
+      try {
+        const list = await apiFetch("/api/employees");
+        const tbody = document.getElementById("emp-table");
+        tbody.innerHTML = list.map(e => `
+          <tr>
+            <td>${e.id}</td>
+            <td>${e.name}</td>
+            <td>${e.email}</td>
+            <td>${e.department}</td>
+            <td>${e.role}</td>
+            <td><span class="badge ${e.status}">${e.status}</span></td>
+            <td>${e.status === "Active" ? `<button class="danger" onclick="offboard('${e.email}')">Offboard</button>` : "-"}</td>
+          </tr>
+        `).join("");
+      } catch (err) {
+        showAlert(err.message, true);
+      }
+    }
+
+    async function submitOnboard(ev) {
+      ev.preventDefault();
+      try {
+        const body = {
+          name: document.getElementById("name").value,
+          email: document.getElementById("email").value,
+          department: document.getElementById("department").value,
+          role: document.getElementById("role").value,
+        };
+        const res = await apiFetch("/api/onboard", { method: "POST", body: JSON.stringify(body) });
+        showAlert(`Onboarding started for ${body.name} (ID ${res.employee_id}). Click Refresh in ~1 minute to see Active status!`);
+        document.getElementById("onboard-form").reset();
+        loadEmployees();
+      } catch (err) {
+        showAlert(err.message, true);
+      }
+    }
+
+    async function offboard(email) {
+      if (!confirm(`Offboard ${email}? This disables their Cognito account and destroys their VM.`)) return;
+      try {
+        await apiFetch("/api/offboard", { method: "POST", body: JSON.stringify({ email }) });
+        showAlert(`Offboarding started for ${email}. Click Refresh in ~1 minute.`);
+        loadEmployees();
+      } catch (err) {
+        showAlert(err.message, true);
+      }
+    }
+
+    (async () => {
+      await handleCallback();
+      const token = sessionStorage.getItem("id_token");
+      if (token) {
+        const claims = parseJwt(token);
+        const groups = (claims["cognito:groups"] || []).join(", ") || "No Role";
+        document.getElementById("user-info").textContent = `${claims.email} (${groups})`;
+        document.getElementById("login-btn").classList.add("hidden");
+        document.getElementById("logout-btn").classList.remove("hidden");
+        document.getElementById("logged-out-msg").classList.add("hidden");
+        document.getElementById("portal-content").classList.remove("hidden");
+        loadEmployees();
+      }
+    })();
+  </script>
+</body>
+</html>

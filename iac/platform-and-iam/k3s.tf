@@ -10,6 +10,7 @@ resource "aws_instance" "k3s" {
   metadata_options {
     http_endpoint = "enabled"
     http_tokens   = "required"
+    http_put_response_hop_limit = 2
   }
 
   root_block_device {
