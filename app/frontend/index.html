@@ -130,30 +130,25 @@
       return JSON.parse(atob(payload));
     }
 
-    async function handleCallback() {
-      const params = new URLSearchParams(window.location.search);
-      const code = params.get("code");
-      if (!code) return;
-
-      const verifier = sessionStorage.getItem("pkce_verifier");
-      const res = await fetch(`${cfg.cognitoDomain}/oauth2/token`, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          grant_type: "authorization_code",
-          client_id: cfg.clientId,
-          code,
-          redirect_uri: redirectUri,
-          code_verifier: verifier,
-        }),
+   async function apiFetch(path, options = {}) {
+      const token = sessionStorage.getItem("id_token");
+      const res = await fetch(path, {
+        ...options,
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`,
+          ...(options.headers || {}),
+        },
       });
-      const data = await res.json();
-      if (data.id_token) {
-        sessionStorage.setItem("id_token", data.id_token);
-        window.history.replaceState({}, document.title, "/");
-      } else {
-        showAlert("Login failed: " + JSON.stringify(data), true);
+      const text = await res.text();
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        throw new Error(`Server returned ${res.status}: ${text.slice(0, 80)}...`);
       }
+      if (!res.ok) throw new Error(data.detail || "Request failed");
+      return data;
     }
 
     async function apiFetch(path, options = {}) {
