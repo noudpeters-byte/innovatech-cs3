@@ -100,7 +100,7 @@ spec:
           effect: NoSchedule
       containers:
         - name: fluent-bit
-          image: public.ecr.aws/aws-observability/aws-for-fluent-bit:2.32.2.20241024
+          image: amazon/aws-for-fluent-bit:latest
           resources:
             limits:
               memory: 64Mi
