@@ -51,6 +51,12 @@ resource "aws_iam_policy" "app_least_privilege" {
   })
 }
 
+# Allow k3s node to push logs and metrics to AWS CloudWatch
+resource "aws_iam_role_policy_attachment" "k3s_cloudwatch" {
+  role       = aws_iam_role.k3s_node.name
+  policy_arn = "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy"
+}
+
 resource "aws_iam_role_policy_attachment" "app_policy" {
   role       = aws_iam_role.k3s_node.name
   policy_arn = aws_iam_policy.app_least_privilege.arn
