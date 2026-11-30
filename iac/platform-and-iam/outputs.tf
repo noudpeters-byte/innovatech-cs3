@@ -13,3 +13,7 @@ output "cognito_app_client_id" {
 output "cognito_domain" {
   value = "https://${aws_cognito_user_pool_domain.main.domain}.auth.${var.aws_region}.amazoncognito.com"
 }
+
+output "employee_vm_instance_profile_name" {
+  value = aws_iam_instance_profile.employee_vm.name
+}
