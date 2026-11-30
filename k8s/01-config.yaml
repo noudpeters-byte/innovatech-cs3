@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: portal-config
+  namespace: hr-portal
+data:
+  AWS_REGION: "eu-central-1"
+  VPC_ID: "vpc-0f6f864846eb8e9e8"
+  SUBNET_ID: "subnet-00ae67898c5c1780f"
+  INSTANCE_PROFILE_NAME: "innovatech-employee-vm-profile"
+  COGNITO_USER_POOL_ID: "eu-central-1_VDz736uBe"
+  COGNITO_APP_CLIENT_ID: "2mbq9mp68jiaga1fj25519k36p"
+  RDS_ENDPOINT: "innovatech-aurora-pg.cluster-crq6kwykqcza.eu-central-1.rds.amazonaws.com"
+  RDS_SECRET_ARN: "arn:aws:secretsmanager:eu-central-1:120221303558:secret:rds!cluster-5db8140c-13c5-4340-91ae-62041babc4c0-3pnNQx"
+  config.js: |
+    window.APP_CONFIG = {
+      cognitoDomain: "https://innovatech-auth-033f23e7.auth.eu-central-1.amazoncognito.com",
+      clientId: "2mbq9mp68jiaga1fj25519k36p"
+    };
