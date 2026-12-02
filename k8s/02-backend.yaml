@@ -15,9 +15,10 @@ spec:
       labels:
         app: backend
     spec:
+      terminationGracePeriodSeconds: 120
       containers:
         - name: backend
-          image: innovatech-backend:2.0
+          image: innovatech-backend:1.0
           imagePullPolicy: Never
           ports:
             - containerPort: 8000
@@ -32,13 +33,17 @@ spec:
               path: /api/health
               port: 8000
             initialDelaySeconds: 10
-            periodSeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 10
+            failureThreshold: 3
           livenessProbe:
             httpGet:
               path: /api/health
               port: 8000
-            initialDelaySeconds: 20
-            periodSeconds: 20
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
           resources:
             requests:
               memory: "256Mi"
