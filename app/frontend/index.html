@@ -44,11 +44,53 @@
     <div id="alert" class="alert"></div>
 
     <div id="logged-out-msg" class="card">
-      <h2>Welcome to the HR Self-Service Portal</h2>
-      <p>Please authenticate using your Innovatech <strong>Amazon Cognito</strong> account (HR-Staff or IT-Admin) to onboard or offboard employees.</p>
+      <h2>Welcome to the Innovatech Self-Service Portal</h2>
+      <p>Please authenticate using your Innovatech <strong>Amazon Cognito</strong> account to access your workspace or manage the employee lifecycle.</p>
     </div>
 
-    <div id="portal-content" class="hidden">
+    <!-- 1. EMPLOYEE WORKSPACE VIEW (For Role 1 & Role 2) -->
+    <div id="employee-view" class="hidden">
+      <div class="card">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <h2 id="emp-greeting" style="margin: 0;">My Digital Workstation</h2>
+          <span id="emp-status-badge" class="badge"></span>
+        </div>
+        <p id="emp-role-title" style="color: #4b5563; font-weight: 500;"></p>
+
+        <hr style="border: 0; border-top: 1px solid #e5e7eb; margin: 1.2rem 0;" />
+
+        <div class="row">
+          <div>
+            <label>Workstation Instance ID</label>
+            <div id="emp-instance-id" style="font-family: monospace; font-size: 1rem; color: #1f2937;"></div>
+          </div>
+          <div>
+            <label>Zero Trust Security Posture</label>
+            <div id="emp-security" style="font-size: 0.9rem; color: #166534; font-weight: 500;"></div>
+          </div>
+        </div>
+
+        <div style="margin-top: 1.5rem;">
+          <label>Entitled Applications (Installed per Role)</label>
+          <ul id="emp-installed-apps" style="margin: 0.4rem 0; padding-left: 1.2rem; color: #166534;"></ul>
+        </div>
+
+        <div style="margin-top: 1rem;">
+          <label>Restricted Applications (Blocked by Policy)</label>
+          <ul id="emp-restricted-apps" style="margin: 0.4rem 0; padding-left: 1.2rem; color: #991b1b;"></ul>
+        </div>
+
+        <div style="margin-top: 1.8rem; display: flex; gap: 1rem; align-items: center;">
+          <a id="emp-connect-btn" href="#" target="_blank" style="text-decoration: none;">
+            <button type="button" style="background: #059669;">Launch Workstation Terminal (AWS SSM)</button>
+          </a>
+          <button type="button" class="secondary" onclick="loadEmployeeWorkspace()">Refresh Status</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. HR ADMINISTRATION VIEW (For HR-Staff & IT-Admin) -->
+    <div id="hr-view" class="hidden">
       <div class="card">
         <h3>Onboard New Employee</h3>
         <form id="onboard-form" onsubmit="submitOnboard(event)">
@@ -130,7 +172,33 @@
       return JSON.parse(atob(payload));
     }
 
-   async function apiFetch(path, options = {}) {
+    async function handleCallback() {
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get("code");
+      if (!code) return;
+
+      const verifier = sessionStorage.getItem("pkce_verifier");
+      const res = await fetch(`${cfg.cognitoDomain}/oauth2/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          client_id: cfg.clientId,
+          code,
+          redirect_uri: redirectUri,
+          code_verifier: verifier,
+        }),
+      });
+      const data = await res.json();
+      if (data.id_token) {
+        sessionStorage.setItem("id_token", data.id_token);
+        window.history.replaceState({}, document.title, "/");
+      } else {
+        showAlert("Login failed: " + JSON.stringify(data), true);
+      }
+    }
+
+    async function apiFetch(path, options = {}) {
       const token = sessionStorage.getItem("id_token");
       const res = await fetch(path, {
         ...options,
@@ -147,21 +215,6 @@
       } catch {
         throw new Error(`Server returned ${res.status}: ${text.slice(0, 80)}...`);
       }
-      if (!res.ok) throw new Error(data.detail || "Request failed");
-      return data;
-    }
-
-    async function apiFetch(path, options = {}) {
-      const token = sessionStorage.getItem("id_token");
-      const res = await fetch(path, {
-        ...options,
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`,
-          ...(options.headers || {}),
-        },
-      });
-      const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Request failed");
       return data;
     }
@@ -215,18 +268,50 @@
       }
     }
 
+    async function loadEmployeeWorkspace() {
+      try {
+        const data = await apiFetch("/api/my-workstation");
+        document.getElementById("emp-greeting").textContent = `Welcome, ${data.name}`;
+        document.getElementById("emp-role-title").textContent = `${data.role_title} — Department: ${data.department}`;
+        document.getElementById("emp-status-badge").textContent = data.status;
+        document.getElementById("emp-status-badge").className = `badge ${data.status}`;
+        document.getElementById("emp-instance-id").textContent = data.instance_id;
+        document.getElementById("emp-security").textContent = data.security_baseline;
+
+        document.getElementById("emp-installed-apps").innerHTML = data.installed_apps.map(a => `<li>✓ ${a}</li>`).join("");
+        document.getElementById("emp-restricted-apps").innerHTML = data.restricted_apps.map(a => `<li>✗ ${a}</li>`).join("");
+
+        const connectBtn = document.getElementById("emp-connect-btn");
+        if (data.ssm_session_url && data.status === "Active") {
+          connectBtn.href = data.ssm_session_url;
+          connectBtn.style.display = "inline-block";
+        } else {
+          connectBtn.style.display = "none";
+        }
+      } catch (err) {
+        showAlert(err.message, true);
+      }
+    }
+
     (async () => {
       await handleCallback();
       const token = sessionStorage.getItem("id_token");
       if (token) {
         const claims = parseJwt(token);
-        const groups = (claims["cognito:groups"] || []).join(", ") || "No Role";
-        document.getElementById("user-info").textContent = `${claims.email} (${groups})`;
+        const groups = claims["cognito:groups"] || [];
+        document.getElementById("user-info").textContent = `${claims.email} (${groups.join(", ") || "Employee"})`;
         document.getElementById("login-btn").classList.add("hidden");
         document.getElementById("logout-btn").classList.remove("hidden");
         document.getElementById("logged-out-msg").classList.add("hidden");
-        document.getElementById("portal-content").classList.remove("hidden");
-        loadEmployees();
+
+        // Role-Based UI Display (Zero Trust Principle)
+        if (groups.includes("HR-Staff") || groups.includes("IT-Admin")) {
+          document.getElementById("hr-view").classList.remove("hidden");
+          loadEmployees();
+        } else {
+          document.getElementById("employee-view").classList.remove("hidden");
+          loadEmployeeWorkspace();
+        }
       }
     })();
   </script>

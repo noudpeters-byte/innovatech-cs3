@@ -41,7 +41,7 @@ resource "aws_cognito_user_pool_client" "portal" {
   allowed_oauth_scopes                 = ["openid", "email", "profile"]
   supported_identity_providers         = ["COGNITO"]
 
-  # Placeholder localhost URL for testing; we will add the k3s IP/domain once deployed
+  
  callback_urls = ["https://${aws_instance.k3s.public_ip}/", "http://localhost:8080/"]
  logout_urls   = ["https://${aws_instance.k3s.public_ip}/", "http://localhost:8080/"]
 

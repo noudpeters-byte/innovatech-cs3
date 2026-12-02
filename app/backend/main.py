@@ -11,7 +11,7 @@ import psycopg2
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from pydantic import BaseModel, EmailStr
 
-from auth import require_hr_or_it
+from auth import require_hr_or_it, verify_cognito_token
 
 app = FastAPI(
     title="Innovatech HR Self-Service API",
@@ -172,6 +172,75 @@ def run_offboarding_task(emp_id: int, name: str, email: str):
                 (final_status, emp_id),
             )
             conn.commit()
+
+
+@app.get("/api/my-workstation")
+def get_my_workstation(user: dict = Depends(verify_cognito_token)):
+    email = user.get("email") or user.get("username")
+    groups = user.get("cognito:groups", [])
+
+    # 1. Look up employee in Aurora DB
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, name, department, status, role FROM employees WHERE email = %s;",
+                (email,),
+            )
+            row = cur.fetchone()
+
+    if not row:
+        raise HTTPException(status_code=404, detail="No employee record found for your account.")
+
+    emp_id, name, department, status, role = row
+    slug = make_slug(name)
+
+    # 2. Look up the EC2 Instance ID using AWS tags
+    ec2 = boto3.client("ec2", region_name=AWS_REGION)
+    instances = ec2.describe_instances(
+        Filters=[
+            {"Name": "tag:Employee", "Values": [slug]},
+            {"Name": "instance-state-name", "Values": ["running", "pending"]},
+        ]
+    ).get("Reservations", [])
+
+    instance_id = None
+    if instances and instances[0].get("Instances"):
+        instance_id = instances[0]["Instances"][0]["InstanceId"]
+
+    # 3. Determine Role-based Application Entitlements
+    if role == "Role1":
+        installed_apps = ["Docker Engine (Container Runtime)", "Git (Version Control)"]
+        restricted_apps = ["SQLite Database Engine"]
+        role_title = "Role 1 — Cloud & Software Developer"
+    elif role == "Role2":
+        installed_apps = ["SQLite3 Database Engine", "Financial Data Utilities"]
+        restricted_apps = ["Docker Engine"]
+        role_title = "Role 2 — Financial & Business Analyst"
+    else:
+        installed_apps = []
+        restricted_apps = []
+        role_title = role
+
+    ssm_session_url = (
+        f"https://{AWS_REGION}.console.aws.amazon.com/systems-manager/session-manager/{instance_id}?region={AWS_REGION}"
+        if instance_id
+        else None
+    )
+
+    return {
+        "employee_id": emp_id,
+        "name": name,
+        "email": email,
+        "department": department,
+        "role": role,
+        "role_title": role_title,
+        "status": status,
+        "instance_id": instance_id or "Provisioning...",
+        "installed_apps": installed_apps,
+        "restricted_apps": restricted_apps,
+        "security_baseline": "CIS Benchmark: UFW Firewall Active, Inbound SSH Port 22 Closed",
+        "ssm_session_url": ssm_session_url,
+    }
 
 
 @app.get("/api/health")
