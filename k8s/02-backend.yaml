@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: backend
-          image: innovatech-backend:1.0
+          image: innovatech-backend:2.0
           imagePullPolicy: Never
           ports:
             - containerPort: 8000
